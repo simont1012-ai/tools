@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>画像タイル結合ツール</title>
+<style>
+  :root{
+    --board:#22453a;        /* 黒板グリーン */
+    --board-deep:#183329;
+    --chalk:#f3efe4;        /* チョーク白 */
+    --chalk-dim:#c7c2b2;
+    --chalk-yellow:#f2d16b; /* 黄チョーク */
+    --tray:#8a6f4d;         /* 粉受けの木 */
+    --paper:#faf8f2;
+    --ink:#2b2b26;
+    --radius:10px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif;
+    background:var(--paper);
+    color:var(--ink);
+    line-height:1.6;
+  }
+  header{
+    background:
+      radial-gradient(ellipse at 20% 0%, rgba(255,255,255,.06), transparent 55%),
+      linear-gradient(175deg, var(--board), var(--board-deep));
+    color:var(--chalk);
+    padding:26px 22px 20px;
+    border-bottom:6px solid var(--tray);
+    position:relative;
+  }
+  header h1{
+    font-size:1.35rem;
+    font-weight:700;
+    letter-spacing:.06em;
+  }
+  header h1 .underline{
+    display:inline-block;
+    border-bottom:3px solid var(--chalk-yellow);
+    padding-bottom:2px;
+  }
+  header p{
+    margin-top:6px;
+    font-size:.85rem;
+    color:var(--chalk-dim);
+  }
+  main{max-width:960px;margin:0 auto;padding:20px 16px 60px}
+
+  /* ドロップゾーン */
+  #dropzone{
+    border:2px dashed rgba(34,69,58,.45);
+    border-radius:var(--radius);
+    background:#fff;
+    padding:38px 20px;
+    text-align:center;
+    cursor:pointer;
+    transition:background .15s,border-color .15s;
+  }
+  #dropzone.dragover{
+    background:#eef4f0;
+    border-color:var(--board);
+  }
+  #dropzone .big{font-size:1.05rem;font-weight:600;color:var(--board)}
+  #dropzone .small{font-size:.8rem;color:#77746a;margin-top:6px}
+  #fileInput{display:none}
+
+  /* サムネイル一覧 */
+  #thumbArea{margin-top:18px}
+  #thumbCount{font-size:.85rem;color:#66635a;margin-bottom:8px}
+  #thumbs{
+    display:flex;flex-wrap:wrap;gap:10px;
+  }
+  .thumb{
+    width:118px;
+    background:#fff;
+    border:1px solid #ddd8ca;
+    border-radius:8px;
+    padding:6px;
+    position:relative;
+    cursor:grab;
+    user-select:none;
+  }
+  .thumb.draggingEl{opacity:.4}
+  .thumb img{
+    width:100%;height:80px;object-fit:cover;border-radius:5px;display:block;
+    pointer-events:none;
+  }
+  .thumb .num{
+    position:absolute;top:2px;left:2px;
+    background:var(--board);color:var(--chalk);
+    font-size:.7rem;font-weight:700;
+    width:20px;height:20px;border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .thumb .ctrl{
+    display:flex;justify-content:space-between;margin-top:5px;
+  }
+  .thumb .ctrl button{
+    border:none;background:#efece1;border-radius:5px;
+    font-size:.75rem;padding:2px 7px;cursor:pointer;color:#444;
+  }
+  .thumb .ctrl button:hover{background:#e2ddcb}
+  .thumb .ctrl .del{color:#a33}
+
+  /* 設定パネル */
+  #settings{
+    margin-top:22px;
+    background:#fff;
+    border:1px solid #e2ddcb;
+    border-radius:var(--radius);
+    padding:18px;
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+    gap:16px;
+  }
+  .field label{
+    display:block;font-size:.8rem;font-weight:600;color:#55524a;margin-bottom:4px;
+  }
+  .field select,.field input[type=range]{
+    width:100%;
+  }
+  .field select{
+    padding:7px 8px;border:1px solid #ccc6b4;border-radius:6px;background:#fff;
+    font-size:.9rem;
+  }
+  .field output{font-size:.8rem;color:#77746a;margin-left:4px}
+
+  /* 実行ボタン列 */
+  #actions{
+    margin-top:18px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;
+  }
+  button.primary{
+    background:var(--board);color:var(--chalk);
+    border:none;border-radius:8px;
+    padding:12px 26px;font-size:1rem;font-weight:700;
+    cursor:pointer;letter-spacing:.05em;
+  }
+  button.primary:hover{background:var(--board-deep)}
+  button.primary:disabled{background:#b9b5a7;cursor:not-allowed}
+  button.ghost{
+    background:transparent;border:1px solid #ccc6b4;border-radius:8px;
+    padding:11px 18px;font-size:.9rem;cursor:pointer;color:#66635a;
+  }
+  button.ghost:hover{background:#f0ede1}
+  #info{font-size:.82rem;color:#66635a}
+
+  /* プレビュー */
+  #previewWrap{margin-top:24px;display:none}
+  #previewWrap h2{
+    font-size:.95rem;color:var(--board);margin-bottom:8px;
+    border-left:4px solid var(--chalk-yellow);padding-left:8px;
+  }
+  #previewCanvasBox{
+    background:
+      repeating-conic-gradient(#e9e6da 0% 25%, #f7f5ec 0% 50%) 0 0/22px 22px;
+    border:1px solid #ddd8ca;border-radius:var(--radius);
+    padding:12px;overflow:auto;max-height:70vh;
+  }
+  #preview{max-width:100%;height:auto;display:block;border:1px solid #ccc}
+  #dlRow{margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  a.download{
+    background:var(--chalk-yellow);color:#4a3c10;text-decoration:none;
+    padding:12px 26px;border-radius:8px;font-weight:700;font-size:1rem;
+  }
+  a.download:hover{filter:brightness(.95)}
+  #stat{font-size:.82rem;color:#66635a}
+  .warn{color:#a05500;font-weight:600}
+  @media (max-width:540px){
+    .thumb{width:calc(33.3% - 7px)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="underline">画像タイル結合ツール</span></h1>
+  <p>複数の写真を1枚のJPEGにまとめて、添付カウントを節約します。データはブラウザ内だけで処理され、外部送信はありません。</p>
+</header>
+<main>
+
+  <div id="dropzone">
+    <div class="big">ここに画像をドラッグ&ドロップ</div>
+    <div class="small">クリックしてファイル選択もできます(JPEG / PNG / HEICは非対応・複数選択可)</div>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+  </div>
+
+  <div id="thumbArea" style="display:none">
+    <div id="thumbCount"></div>
+    <div id="thumbs"></div>
+  </div>
+
+  <div id="settings">
+    <div class="field">
+      <label for="cols">列数(横に並べる枚数)</label>
+      <select id="cols">
+        <option value="auto" selected>自動(枚数に応じて最適化)</option>
+        <option value="1">1列</option>
+        <option value="2">2列</option>
+        <option value="3">3列</option>
+        <option value="4">4列</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="width">出力の横幅(大きいほど文字が鮮明)</label>
+      <select id="width">
+        <option value="2400">2400px(軽量)</option>
+        <option value="3200" selected>3200px(標準)</option>
+        <option value="4000">4000px(高精細)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="quality">JPEG品質 <output id="qualityOut">85</output></label>
+      <input type="range" id="quality" min="60" max="95" value="85">
+    </div>
+    <div class="field">
+      <label for="gap">写真の間隔 <output id="gapOut">16px</output></label>
+      <input type="range" id="gap" min="0" max="40" value="16">
+    </div>
+  </div>
+
+  <div id="actions">
+    <button class="primary" id="mergeBtn" disabled>結合する</button>
+    <button class="ghost" id="clearBtn">すべてクリア</button>
+    <span id="info">画像を追加すると結合できます。サムネイルはドラッグまたは ← → で並べ替え。</span>
+  </div>
+
+  <div id="previewWrap">
+    <h2>プレビュー</h2>
+    <div id="previewCanvasBox"><img id="preview" alt="結合プレビュー"></div>
+    <div id="dlRow">
+      <a class="download" id="dlLink" download>JPEGをダウンロード</a>
+      <span id="stat"></span>
+    </div>
+  </div>
+
+</main>
+
+<script>
+(function(){
+  const MAX_EDGE = 7800; // Claude.aiの8000px上限に対する安全マージン
+  let items = []; // {id, name, img(HTMLImageElement)}
+  let seq = 0;
+
+  const dz = document.getElementById('dropzone');
+  const fi = document.getElementById('fileInput');
+  const thumbs = document.getElementById('thumbs');
+  const thumbArea = document.getElementById('thumbArea');
+  const thumbCount = document.getElementById('thumbCount');
+  const mergeBtn = document.getElementById('mergeBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const info = document.getElementById('info');
+  const previewWrap = document.getElementById('previewWrap');
+  const preview = document.getElementById('preview');
+  const dlLink = document.getElementById('dlLink');
+  const stat = document.getElementById('stat');
+
+  const qualityIn = document.getElementById('quality');
+  const gapIn = document.getElementById('gap');
+  document.getElementById('quality').addEventListener('input', e=>{
+    document.getElementById('qualityOut').textContent = e.target.value;
+  });
+  gapIn.addEventListener('input', e=>{
+    document.getElementById('gapOut').textContent = e.target.value + 'px';
+  });
+
+  // --- ファイル受け取り ---
+  dz.addEventListener('click', ()=>fi.click());
+  fi.addEventListener('change', e=>{ addFiles(e.target.files); fi.value=''; });
+  ['dragenter','dragover'].forEach(ev=>dz.addEventListener(ev, e=>{
+    e.preventDefault(); dz.classList.add('dragover');
+  }));
+  ['dragleave','drop'].forEach(ev=>dz.addEventListener(ev, e=>{
+    e.preventDefault(); dz.classList.remove('dragover');
+  }));
+  dz.addEventListener('drop', e=>{
+    if(e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+  });
+
+  function addFiles(fileList){
+    const files = Array.from(fileList).filter(f=>f.type.startsWith('image/'));
+    if(files.length===0){ info.textContent='画像ファイルが見つかりませんでした。'; return; }
+    let remaining = files.length;
+    files.forEach(f=>{
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = ()=>{
+        items.push({id:++seq, name:f.name, img});
+        if(--remaining===0) renderThumbs();
+      };
+      img.onerror = ()=>{
+        info.textContent = f.name + ' を読み込めませんでした(HEIC等の可能性)。';
+        if(--remaining===0) renderThumbs();
+      };
+      img.src = url;
+    });
+  }
+
+  // --- サムネイル描画・並べ替え ---
+  let dragId = null;
+  function renderThumbs(){
+    thumbs.innerHTML='';
+    items.forEach((it, idx)=>{
+      const div = document.createElement('div');
+      div.className='thumb';
+      div.draggable = true;
+      div.dataset.id = it.id;
+      div.innerHTML =
+        '<span class="num">'+(idx+1)+'</span>'+
+        '<img src="'+it.img.src+'" alt="">'+
+        '<div class="ctrl">'+
+          '<button class="left" title="左へ">←</button>'+
+          '<button class="del" title="削除">×</button>'+
+          '<button class="right" title="右へ">→</button>'+
+        '</div>';
+      div.querySelector('.left').onclick = ()=>move(idx, idx-1);
+      div.querySelector('.right').onclick = ()=>move(idx, idx+1);
+      div.querySelector('.del').onclick = ()=>{ items.splice(idx,1); renderThumbs(); };
+      div.addEventListener('dragstart', ()=>{ dragId = it.id; div.classList.add('draggingEl'); });
+      div.addEventListener('dragend', ()=>{ dragId = null; div.classList.remove('draggingEl'); });
+      div.addEventListener('dragover', e=>e.preventDefault());
+      div.addEventListener('drop', e=>{
+        e.preventDefault();
+        if(dragId===null || dragId===it.id) return;
+        const from = items.findIndex(x=>x.id===dragId);
+        const to = items.findIndex(x=>x.id===it.id);
+        const [m] = items.splice(from,1);
+        items.splice(to,0,m);
+        renderThumbs();
+      });
+      thumbs.appendChild(div);
+    });
+    thumbArea.style.display = items.length ? 'block':'none';
+    thumbCount.textContent = items.length ? items.length+' 枚を読み込み済み(番号順に配置されます)' : '';
+    mergeBtn.disabled = items.length===0;
+    if(items.length) info.textContent = '準備ができたら「結合する」を押してください。';
+  }
+
+  function move(from,to){
+    if(to<0 || to>=items.length) return;
+    const [m] = items.splice(from,1);
+    items.splice(to,0,m);
+    renderThumbs();
+  }
+
+  clearBtn.onclick = ()=>{ items=[]; renderThumbs(); previewWrap.style.display='none'; info.textContent='画像を追加すると結合できます。'; };
+
+  // --- 結合処理 ---
+  mergeBtn.onclick = ()=>{
+    if(items.length===0) return;
+    const colsSel = document.getElementById('cols').value;
+    let cols;
+    if(colsSel==='auto'){
+      const n = items.length;
+      cols = n<=1 ? 1 : n<=2 ? 2 : n<=4 ? 2 : n<=9 ? 3 : 4;
+    }else{
+      cols = parseInt(colsSel,10);
+    }
+    cols = Math.min(cols, items.length);
+
+    let outW = parseInt(document.getElementById('width').value,10);
+    const gap = parseInt(gapIn.value,10);
+    const quality = parseInt(qualityIn.value,10)/100;
+
+    // 各行の高さを計算(セル幅に合わせて縮尺、行の高さは行内最大)
+    const cellW = Math.floor((outW - gap*(cols+1)) / cols);
+    const rows = [];
+    for(let i=0;i<items.length;i+=cols){
+      rows.push(items.slice(i,i+cols));
+    }
+    const rowHeights = rows.map(row=>
+      Math.max(...row.map(it=>Math.round(it.img.naturalHeight * (cellW/it.img.naturalWidth))))
+    );
+    let outH = gap*(rows.length+1) + rowHeights.reduce((a,b)=>a+b,0);
+
+    // 8000px上限対応:超える場合は全体を縮小
+    let scale = 1;
+    if(outH > MAX_EDGE || outW > MAX_EDGE){
+      scale = Math.min(MAX_EDGE/outH, MAX_EDGE/outW);
+    }
+    const cw = Math.round(outW*scale), ch = Math.round(outH*scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0,0,cw,ch);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    let y = gap;
+    rows.forEach((row,ri)=>{
+      row.forEach((it,ci)=>{
+        const w = cellW;
+        const h = Math.round(it.img.naturalHeight * (cellW/it.img.naturalWidth));
+        const x = gap + ci*(cellW+gap);
+        // 行内で縦位置は上揃え
+        ctx.drawImage(it.img, Math.round(x*scale), Math.round(y*scale), Math.round(w*scale), Math.round(h*scale));
+      });
+      y += rowHeights[ri] + gap;
+    });
+
+    canvas.toBlob(blob=>{
+      if(!blob){ info.textContent='結合に失敗しました。枚数や出力幅を減らしてお試しください。'; return; }
+      const url = URL.createObjectURL(blob);
+      preview.src = url;
+      const d = new Date();
+      const pad = n=>String(n).padStart(2,'0');
+      const fname = '結合_' + d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes()) + '.jpg';
+      dlLink.href = url;
+      dlLink.download = fname;
+      const mb = (blob.size/1024/1024).toFixed(2);
+      let msg = cw+' × '+ch+' px / 約 '+mb+' MB / '+items.length+' 枚 → 1 枚';
+      if(scale<1) msg += '(8000px上限に合わせて自動縮小しました)';
+      if(blob.size > 30*1024*1024) msg += ' ⚠ 30MBを超えています。品質か出力幅を下げてください。';
+      stat.innerHTML = blob.size > 30*1024*1024 ? '<span class="warn">'+msg+'</span>' : msg;
+      previewWrap.style.display='block';
+      previewWrap.scrollIntoView({behavior:'smooth'});
+    }, 'image/jpeg', quality);
+  };
+})();
+</script>
+</body>
+</html>
